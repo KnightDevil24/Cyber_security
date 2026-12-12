@@ -1,0 +1,16 @@
+# Logs & Packet Captures
+logs/
+*.pcap
+*.pcapng
+*.evtx
+
+# Python & Environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# OS / Editor
+.DS_Store
+Thumbs.db

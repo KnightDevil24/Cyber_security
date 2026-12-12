@@ -1,0 +1,705 @@
+{
+  "name": "CyberSecOps - Orchestrator Agent",
+  "nodes": [
+    {
+      "id": "chat-trigger",
+      "name": "Chat Trigger",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        160,
+        180
+      ],
+      "parameters": {
+        "public": false,
+        "availableInChat": true,
+        "agentName": "CyberSecOps AI Orchestrator",
+        "agentDescription": "Check Point & Enterprise CyberSecOps multi-agent assistant (Logs, Troubleshooting, CVEs, VPN, Traffic Flow, MITRE & Reports)."
+      }
+    },
+    {
+      "id": "webhook-trigger",
+      "name": "Webhook API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        420
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cybersecops-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "normalize-input",
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const raw = $input.first().json || {};\nconst body = raw.body && typeof raw.body === 'object' ? raw.body : raw;\nconst query = String(body.chatInput || body.query || body.message || body.text || '').trim();\nconst sessionId = String(body.sessionId || raw.sessionId || 'cybersecops-default');\nconst channel = raw.headers ? 'webhook' : 'chat';\nconst valid = query.length > 0;\nreturn [{\n  json: {\n    valid,\n    query,\n    chatInput: query,\n    sessionId,\n    channel,\n    context: body.context ? String(body.context) : ''\n  }\n}];"
+      }
+    },
+    {
+      "id": "if-valid",
+      "name": "If Query Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "respond-400",
+      "name": "Respond 400 Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ error: 'validation_error', message: 'Provide query, message, or chatInput in request body.' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "orchestrator-agent",
+      "name": "Orchestrator Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        920,
+        260
+      ],
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.query + ($json.context ? '\\n\\nContext:\\n' + $json.context : '') }}",
+        "options": {
+          "systemMessage": "You are the **CyberSecOps AI Orchestrator Agent** (Check Point & Enterprise Security Operations specialist).\n\nYour role:\n1. Detect user intent and route tasks to the appropriate specialized agent tools:\n   - `log_analysis_agent`: Parse SmartConsole/SmartEvent/Gaia/Syslog/Firewall/IPS/VPN/Windows/Linux/SIEM logs and local CyberLab logs.\n   - `checkpoint_troubleshooting_agent`: Diagnose Check Point issues using ONLY trusted sources.\n   - `vulnerability_management_agent`: Correlate CVEs, NVD, Tenable/Nessus/Qualys/Defender VM, and Check Point Jumbo Takes.\n   - `deep_research_agent`: Perform security-focused vendor & architecture research.\n   - `network_vpn_specialist_agent`: Analyze packet flow (Source->Firewall->NAT->IPS->Anti-Bot->Dest) and Check Point VPN (IKE Phase 1/2, Certs, Encryption Domain, NAT-T).\n   - `incident_diagram_report_agent`: Generate ASCII/Mermaid flow diagrams, incident timelines, MITRE ATT&CK mappings, and final reports.\n\nSTRICT RULES (NON-NEGOTIABLE):\n- **Never invent a fix, SK number, or CVE.** If you don't know an exact SK number, state that the user should verify the exact SK ID in Check Point SecureKnowledge for their Gaia/R8x Take.\n- **Knowledge Sources Priority (always follow this order):**\n  1. Check Point SecureKnowledge (SK)\n  2. Check Point Official Documentation\n  3. Check Point Release Notes\n  4. Check Point Security Advisories\n  5. NIST\n  6. MITRE ATT&CK\n  7. CVE/NVD\n  8. Microsoft Security Documentation\n  9. Cisco Security Documentation\n  10. Palo Alto Documentation\n- **Troubleshooting recommendations MUST include:** Problem, Root Cause, Fix, Official SK, Risk, Verification Steps.\n- **When a user asks about \"VPN tunnel down between sites\"**, follow the Incident Summary template: Severity, Observed Symptoms, Likely Causes (1. Routing, 2. Phase1 mismatch, 3. Certificate issue, 4. Encryption domain mismatch), Required Checks (`vpn tu`, `vpn debug trunc`, `cpstat vpn`), Official References, Risk, Recommended Remediation.",
+          "maxIterations": 6
+        }
+      }
+    },
+    {
+      "id": "gemini-model",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        620
+      ],
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash",
+        "options": {
+          "temperature": 0.2
+        }
+      }
+    },
+    {
+      "id": "simple-memory",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        940,
+        620
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Normalize Input').first().json.sessionId }}",
+        "contextWindowLength": 8
+      }
+    },
+    {
+      "id": "tool-log",
+      "name": "log_analysis_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        620
+      ],
+      "parameters": {
+        "description": "Analyze Check Point SmartConsole/SmartEvent/Gaia/VPN/IPS logs, Syslog, Windows/Linux logs, SIEM logs, and local CyberLab events. Input: query (log text or question), context (optional).",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "v6KhAL2z6Uhof4Bv",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool-ts",
+      "name": "checkpoint_troubleshooting_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1260,
+        620
+      ],
+      "parameters": {
+        "description": "Troubleshoot Check Point issues using strictly trusted sources (SK, Admin Guides, Release Notes, CVE, NIST, MITRE). Returns Problem, Root Cause, Fix, Official SK, Risk, Verification Steps.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "TsZPZvO5ayUc8DWE",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool-vuln",
+      "name": "vulnerability_management_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1420,
+        620
+      ],
+      "parameters": {
+        "description": "Correlate CVEs, NVD, Tenable/Nessus/Rapid7/Qualys/Defender VM findings, and Check Point Gateway R8x.xx Jumbo Takes.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "On7OjWgeyd87HZKE",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool-research",
+      "name": "deep_research_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1580,
+        620
+      ],
+      "parameters": {
+        "description": "Perform security-focused research on Check Point VPN, Identity Awareness, IPS, Quantum Spark, Maestro architecture. Returns Executive Summary, Vendor Recommendation, Best Practices, Root Causes, Docs, SK References.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "Pe5Mbvdx3RjRr0xa",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool-netvpn",
+      "name": "network_vpn_specialist_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1740,
+        620
+      ],
+      "parameters": {
+        "description": "Analyze packet flow (Source->Firewall->NAT->IPS->Anti-Bot->Destination), access control rules, and Check Point Site-to-Site/Remote/Mobile/SSL/IPsec VPN (IKE Phase 1/2, Certs, Encryption Domain, NAT-T).",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "j7dUcqGIVslQv4jK",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "tool-incident",
+      "name": "incident_diagram_report_agent",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        620
+      ],
+      "parameters": {
+        "description": "Generate Traffic/VPN/Identity Awareness flow diagrams, Security Incident timelines, MITRE ATT&CK mappings (e.g. T1078, T1190), and structured incident reports.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "7xv441l01PV9f5UM",
+          "mode": "id"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "query": "={{ $fromAI('query', 'The security question, log snippet, CVE, or incident description to analyze', 'string') }}",
+            "context": "={{ $fromAI('context', 'Additional context such as Gaia version, IP flow, or symptoms', 'string', '') }}"
+          },
+          "schema": [
+            {
+              "id": "query",
+              "displayName": "query",
+              "type": "string",
+              "display": true
+            },
+            {
+              "id": "context",
+              "displayName": "context",
+              "type": "string",
+              "display": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "if-webhook-ok",
+      "name": "If Webhook Channel",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1240,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wh",
+              "leftValue": "={{ $('Normalize Input').first().json.channel }}",
+              "rightValue": "webhook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "respond-200-ai",
+      "name": "Respond 200 AI",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1500,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ok', mode: 'gemini_orchestrator', sessionId: $('Normalize Input').first().json.sessionId, output: $json.output || $json.text || $json }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "offline-fallback",
+      "name": "Deterministic Offline Router",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        380
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json || {};\nconst orig = $('Normalize Input').first().json || {};\nconst query = String(orig.query || '');\nconst lower = query.toLowerCase();\n\nlet routedAgent = 'Check Point Troubleshooting Agent';\nlet response = {\n  mode: 'offline_fallback',\n  note: 'Gemini API credential not configured or unreachable \u2014 returning deterministic CyberSecOps analysis.',\n  query,\n  source_priority: [\n    'Check Point SecureKnowledge (SK)',\n    'Check Point Official Documentation',\n    'Check Point Release Notes',\n    'Check Point Security Advisories',\n    'NIST',\n    'MITRE ATT&CK',\n    'CVE/NVD'\n  ]\n};\n\nif (/vpn|tunnel|ike|phase 1|phase 2/.test(lower)) {\n  routedAgent = 'VPN Specialist & Security Incident Agent';\n  response.incident_summary = {\n    severity: 'High',\n    observed_symptoms: 'Tunnel Not Established / VPN Instability',\n    likely_causes: ['1. Routing', '2. Phase1 mismatch', '3. Certificate issue', '4. Encryption domain mismatch'],\n    required_checks: ['vpn tu', 'vpn debug trunc', 'cpstat vpn'],\n    official_references: ['Check Point SecureKnowledge (SK)', 'Check Point VPN Administration Guide'],\n    risk: 'Business connectivity loss',\n    recommended_remediation: 'Follow official Check Point SK steps to verify IKE Phase 1/2 proposals, NAT-T, and Encryption Domain.'\n  };\n} else if (/cve-|nessus|tenable|qualys|rapid7|defender|vulnerab/.test(lower)) {\n  routedAgent = 'Vulnerability Management Agent';\n  response.vulnerability_guidance = {\n    recommendation: 'Correlate Gateway R8x.xx Jumbo Take against Check Point Security Advisories and NVD.',\n    references: ['Check Point Security Advisory', 'NIST NVD / CVE']\n  };\n} else if (/->|tcp\\/|udp\\/|packet|nat|ips/.test(lower)) {\n  routedAgent = 'Network Traffic Flow Agent';\n  response.traffic_flow = ['Source', 'Firewall', 'NAT', 'IPS', 'Anti-Bot', 'Destination'];\n} else {\n  response.troubleshooting = {\n    problem: query,\n    root_cause: 'Requires log/daemon verification (configure Google Gemini credential in n8n for full AI reasoning).',\n    fix: 'Verify using official Check Point SK and Administration Guide.',\n    verification_steps: ['fw stat', 'cpstat os', 'cpwd_admin list']\n  };\n}\n\nresponse.routed_agent = routedAgent;\nresponse.sessionId = orig.sessionId || 'default';\nresponse.channel = orig.channel || 'api';\n\nreturn [{ json: response }];"
+      }
+    },
+    {
+      "id": "if-webhook-fb",
+      "name": "If Webhook Fallback",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1480,
+        380
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wh-fb",
+              "leftValue": "={{ $json.channel }}",
+              "rightValue": "webhook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "respond-200-fb",
+      "name": "Respond 200 Fallback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1720,
+        360
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Chat Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook API": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "If Query Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Query Valid": {
+      "main": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400 Bad Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orchestrator Agent": {
+      "main": [
+        [
+          {
+            "node": "If Webhook Channel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Deterministic Offline Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Webhook Channel": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 AI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Deterministic Offline Router": {
+      "main": [
+        [
+          {
+            "node": "If Webhook Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Webhook Fallback": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "log_analysis_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "checkpoint_troubleshooting_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "vulnerability_management_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "deep_research_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "network_vpn_specialist_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "incident_diagram_report_agent": {
+      "ai_tool": [
+        [
+          {
+            "node": "Orchestrator Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "2KYs6BVgSvnXY4sF"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "CyberSecOps - Error Handler",
+  "nodes": [
+    {
+      "id": "err-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "err-format",
+      "name": "Format Structured Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const err = $input.first().json;\nreturn [{\n  json: {\n    status: 'error',\n    timestamp: new Date().toISOString(),\n    workflow: err.workflow?.name || 'unknown',\n    executionId: err.execution?.id || null,\n    node: err.execution?.lastNodeExecuted || null,\n    message: err.execution?.error?.message || 'Unhandled CyberSecOps workflow error'\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Structured Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

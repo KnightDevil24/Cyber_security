@@ -1,0 +1,92 @@
+{
+  "name": "CyberSecOps - Log Analysis Agent",
+  "nodes": [
+    {
+      "id": "trigger-1",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "context",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "http-logs",
+      "name": "Fetch Workspace Lab Logs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "http://host.docker.internal:8765/logs/recent?limit=25",
+        "options": {
+          "timeout": 2500
+        }
+      }
+    },
+    {
+      "id": "code-1",
+      "name": "Analyze Logs & Correlate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const triggerData = $('Execute Workflow Trigger').first().json || {};\nconst query = String(triggerData.query || '');\nconst context = String(triggerData.context || '');\nconst combined = (query + '\\n' + context).trim();\nconst lower = combined.toLowerCase();\n\nconst bridgeResp = $input.first().json || {};\nconst labEvents = Array.isArray(bridgeResp.pc_security_events) ? bridgeResp.pc_security_events : [];\n\nconst sources = [];\nif (/smartconsole|smartevent|gaia|fw\\.log|cpwd|vpn tu/.test(lower)) sources.push('Check Point SmartConsole / Gaia / SmartEvent');\nif (/ike|phase 1|phase 2|rekey|ipsec|nat-t/.test(lower)) sources.push('VPN Logs');\nif (/ips|threat prevention|anti-bot|malware/.test(lower)) sources.push('IPS / Threat Prevention Logs');\nif (/syslog|linux|sshd|systemd/.test(lower)) sources.push('Linux / Syslog');\nif (/event id|windows|sysmon|4624|4625/.test(lower)) sources.push('Windows Event / Sysmon Logs');\nif (/splunk|sentinel|qradar/.test(lower)) sources.push('SIEM (Splunk / Sentinel / QRadar)');\nif (labEvents.length > 0) sources.push(`Local CyberLab Events (${labEvents.length} recent records)`);\nif (sources.length === 0) sources.push('General Security Log Input');\n\nlet likelyCause = 'Requires log correlation against baseline events';\nlet affectedAreas = ['Perimeter / Endpoint Telemetry'];\nlet investigation = [\n  'Correlate timestamps across firewall, VPN, and endpoint logs',\n  'Check for repeated drop/error patterns and source/destination anomalies'\n];\nlet refs = ['Check Point SmartConsole Log View', 'Check Point Admin Guide'];\n\nif (/ike sa deleted|phase 1 rekey|disconnected every 60/.test(lower)) {\n  likelyCause = 'VPN Phase 1 Rekey Failure';\n  affectedAreas = ['Mobile Access VPN', 'Site-to-Site VPN'];\n  investigation = [\n    'Phase 1 Lifetime mismatch between peers',\n    'NAT-T (UDP 4500) interruption or idle timeout',\n    'VPN Community encryption/hash/DH group configuration'\n  ];\n  refs = ['Check Point SecureKnowledge (SK) - IKE Phase 1 Rekey', 'Check Point VPN Administration Guide'];\n} else if (/cpwd|policy install|fwm/.test(lower)) {\n  likelyCause = 'Check Point Management / Daemon (cpwd) Instability';\n  affectedAreas = ['Security Management Server', 'Policy Installation'];\n  investigation = [\n    'Run cpwd_admin list to verify daemon state',\n    'Inspect $FWDIR/log/fwm.elg and cpwd.elg'\n  ];\n  refs = ['Check Point SK (cpwd_admin / Policy Installation)', 'Check Point Gaia Administration Guide'];\n}\n\nreturn [{\n  json: {\n    agent: 'Log Analysis Agent',\n    detected_sources: sources,\n    likely_cause: likelyCause,\n    affected_areas: affectedAreas,\n    recommended_investigation: investigation,\n    official_references: refs,\n    local_lab_summary: labEvents.slice(-5),\n    raw_query: query\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Workspace Lab Logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Workspace Lab Logs": {
+      "main": [
+        [
+          {
+            "node": "Analyze Logs & Correlate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "description": "Parses Check Point, Syslog, Windows/Linux, SIEM logs and local CyberLab logs."
+  }
+}

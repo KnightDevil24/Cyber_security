@@ -1,0 +1,63 @@
+{
+  "name": "CyberSecOps - Check Point Troubleshooting Agent",
+  "nodes": [
+    {
+      "id": "trigger-1",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "context",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "code-1",
+      "name": "Run Specialized Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst query = String(input.query || '');\nconst context = String(input.context || '');\nconst lower = (query + ' ' + context).toLowerCase();\n\nconst sourcePriority = [\n  'Check Point SecureKnowledge (SK)',\n  'Check Point Official Documentation',\n  'Check Point Release Notes',\n  'Check Point Security Advisories',\n  'NIST',\n  'MITRE ATT&CK',\n  'CVE/NVD'\n];\n\nlet problem = query || 'Unspecified Check Point / Security issue';\nlet rootCause = 'Insufficient telemetry in prompt; verify exact Gaia/R8x version and daemon logs before applying changes.';\nlet fix = 'Do not invent an undocumented fix. Collect exact error logs and consult the matching Check Point SK article.';\nlet officialSk = 'Check Point SecureKnowledge (verify exact SK ID for your R81.x/R82 Jumbo Take)';\nlet risk = 'Medium \u2014 verify in maintenance window / lab before production change';\nlet verification = ['fw ver', 'cpstat os', 'cpwd_admin list'];\n\nif (/policy install|cpwd/.test(lower)) {\n  problem = 'Policy installation failed.';\n  rootCause = 'cpwd process instability or management-to-gateway SIC/daemon communication interruption.';\n  fix = 'Restart affected Check Point watchdog-managed process per official Check Point SK procedure and re-verify SIC status.';\n  officialSk = 'Check Point SK (cpwd_admin process recovery & policy installation troubleshooting)';\n  risk = 'Low-Medium \u2014 brief management/logging daemon restart';\n  verification = ['cpwd_admin list', 'fw stat', 'cpca_client lscert'];\n} else if (/vpn|tunnel down|ike|phase 1|phase 2/.test(lower)) {\n  problem = 'VPN tunnel down or unstable between sites.';\n  rootCause = 'Possible routing asymmetry, IKE Phase 1/Phase 2 proposal mismatch, certificate validation failure, or Encryption Domain mismatch.';\n  fix = 'Align IKE Phase 1/Phase 2 proposals, verify Encryption Domain objects and NAT-T (UDP 4500), and clear/re-negotiate SAs using official Check Point VPN SK steps.';\n  officialSk = 'Check Point VPN Administration Guide & SecureKnowledge (Site-to-Site VPN Troubleshooting)';\n  risk = 'High \u2014 business connectivity loss across affected site-to-site tunnel';\n  verification = ['vpn tu', 'vpn debug trunc', 'cpstat vpn'];\n}\n\nreturn [{\n  json: {\n    agent: 'Check Point Troubleshooting Agent',\n    strict_rule: 'Never invent a fix. Only trusted vendor/standards sources.',\n    source_priority: sourcePriority,\n    problem,\n    root_cause: rootCause,\n    fix,\n    official_sk: officialSk,\n    risk,\n    verification_steps: verification\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Specialized Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "description": "Check Point troubleshooting using strictly trusted SK/Docs/CVE/NIST/MITRE sources."
+  }
+}

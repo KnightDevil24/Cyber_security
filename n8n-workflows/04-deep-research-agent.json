@@ -1,0 +1,63 @@
+{
+  "name": "CyberSecOps - Deep Research Agent",
+  "nodes": [
+    {
+      "id": "trigger-1",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "context",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "code-1",
+      "name": "Run Specialized Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst query = String(input.query || '');\nconst context = String(input.context || '');\n\nreturn [{\n  json: {\n    agent: 'Deep Research Agent',\n    topic: query,\n    source_order: [\n      'Check Point SecureKnowledge (SK)',\n      'Check Point Official Documentation',\n      'Check Point Release Notes',\n      'Check Point Security Advisories',\n      'NIST / MITRE ATT&CK / CVE-NVD',\n      'Microsoft / Cisco / Palo Alto Official Docs'\n    ],\n    report_structure: {\n      executive_summary: `Security research synthesis requested for: ${query}`,\n      vendor_recommendation: 'Follow Check Point Jumbo Hotfix & official Administration Guide baselines.',\n      best_practices: [\n        'Validate configuration in staging/lab before production rollout',\n        'Enforce least-privilege access control and up-to-date Threat Prevention blades',\n        'Enable structured logging to SmartEvent / SIEM'\n      ],\n      common_root_causes: [\n        'Version/Jumbo Take drift or mismatched cluster XL states',\n        'NAT/routing asymmetry or encryption domain overlap',\n        'Daemon instability or resource exhaustion (IPS/TLS inspection)'\n      ],\n      official_documentation: ['Check Point Administration Guides', 'Check Point Release Notes'],\n      sk_references: ['Search Check Point SecureKnowledge for exact R8x.xx Take & blade SK']\n    },\n    context_received: context\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Specialized Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "description": "Security-focused research on Check Point VPN, Identity Awareness, IPS, Quantum Spark, Maestro."
+  }
+}

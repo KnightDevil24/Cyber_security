@@ -1,0 +1,53 @@
+services:
+  loki:
+    image: grafana/loki:3.1.0
+    container_name: cyberlab-loki
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - loki_data:/loki
+
+  promtail:
+    image: grafana/promtail:3.1.0
+    container_name: cyberlab-promtail
+    restart: unless-stopped
+    depends_on:
+      - loki
+    volumes:
+      - ./promtail-config.yml:/etc/promtail/config.yml:ro
+      - ./logs:/var/log/pc-monitor:ro
+    command: -config.file=/etc/promtail/config.yml
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: cyberlab-grafana
+    restart: unless-stopped
+    depends_on:
+      - loki
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=cyberlab-change-me
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./grafana-dashboards:/etc/grafana/provisioning/dashboards/json:ro
+
+  terminal-control-mcp:
+    image: docker.io/knightdevil2/terminal_control:latest
+    container_name: cyberlab-terminal-mcp
+    profiles: ["mcp"]
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    volumes:
+      - ./:/workspace
+
+volumes:
+  loki_data:
+  grafana_data:

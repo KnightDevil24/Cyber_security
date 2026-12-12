@@ -1,0 +1,63 @@
+{
+  "name": "CyberSecOps - Incident, Diagram & Report Agent",
+  "nodes": [
+    {
+      "id": "trigger-1",
+      "name": "Execute Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "query",
+              "type": "string"
+            },
+            {
+              "name": "context",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "code-1",
+      "name": "Run Specialized Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst query = String(input.query || '');\nconst context = String(input.context || '');\nconst lower = (query + ' ' + context).toLowerCase();\n\nlet diagramType = 'Traffic Flow';\nlet diagram = `Internet\\n   |\\nGateway\\n   |\\nNAT\\n   |\\nIPS\\n   |\\nServer`;\n\nif (/vpn|tunnel|site-to-site|remote/.test(lower)) {\n  diagramType = 'VPN Flow';\n  diagram = `Remote User / Peer\\n    |\\nISP\\n    |\\nCheck Point Gateway\\n    |\\nInternal Network`;\n} else if (/identity|ad|ldap|collector|user login/.test(lower)) {\n  diagramType = 'Identity Awareness Flow';\n  diagram = `User Login\\n    |\\nActive Directory (AD)\\n    |\\nIdentity Collector\\n    |\\nFirewall Enforcement`;\n}\n\nconst mitre = [];\nif (/vpn|account|login|credential|brute/.test(lower)) mitre.push({ id: 'T1078', name: 'Valid Accounts' });\nif (/exploit|public|ips|cve|rce|web/.test(lower)) mitre.push({ id: 'T1190', name: 'Exploit Public-Facing Application' });\nif (mitre.length === 0) mitre.push({ id: 'T1078', name: 'Valid Accounts (verify against observed telemetry)' });\n\nreturn [{\n  json: {\n    agent: 'Security Incident, Flow Diagram & Report Agent',\n    flow_diagram_type: diagramType,\n    ascii_diagram: diagram,\n    mitre_mapping: mitre,\n    incident_template: {\n      severity: /critical|down|malware|breach|ransom/.test(lower) ? 'High / Critical' : 'Medium',\n      observed_symptoms: query,\n      required_checks: /vpn|tunnel/.test(lower) ? ['vpn tu', 'vpn debug trunc', 'cpstat vpn'] : ['fw stat', 'cpstat fw', 'SmartConsole Logs'],\n      official_references: ['Check Point SecureKnowledge (SK)', 'Check Point Administration Guide']\n    }\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Execute Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Run Specialized Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "meta": {
+    "description": "Generates Traffic/VPN/Identity flow diagrams, MITRE ATT&CK mappings, and incident reports."
+  }
+}

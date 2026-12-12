@@ -1,0 +1,29 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: pc_alerts_and_traffic
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: pc-monitor
+          host: windows-pc
+          __path__: /var/log/pc-monitor/*.jsonl
+    pipeline_stages:
+      - json:
+          expressions:
+            level: level
+            source: source
+            event_type: event_type
+      - labels:
+          level:
+          source:
+          event_type:
